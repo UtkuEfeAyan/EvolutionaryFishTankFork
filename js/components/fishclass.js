@@ -1,4 +1,75 @@
 //fishclas.js
+
+function geneJitter(rand) {
+  return rand() + rand() + rand() - 1.5;
+}
+
+function mutateGene(value, sigma, min, max, rand) {
+  const roll = rand();
+  let spread = sigma;
+  if (roll < 0.045) spread = Math.max(sigma * 5, (max - min) * 0.22);
+  else if (roll < 0.16) spread = sigma * 2.3;
+  return Math.min(max, Math.max(min, value + geneJitter(rand) * spread));
+}
+
+function rgbToHsl(r, g, b) {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d !== 0) {
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      default: h = (r - g) / d + 4; break;
+    }
+    h /= 6;
+  }
+  return [h * 360, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360 / 360;
+  const hue = (p, q, t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  let r;
+  let g;
+  let b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue(p, q, h + 1 / 3);
+    g = hue(p, q, h);
+    b = hue(p, q, h - 1 / 3);
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+function mutateColorValue(c1, c2, rand) {
+  const mixed = lerpColor(color(c1), color(c2), 0.35 + rand() * 0.3);
+  let [h, s, l] = rgbToHsl(red(mixed), green(mixed), blue(mixed));
+  const leap = rand() < 0.05;
+  h += geneJitter(rand) * (leap ? 46 : 10);
+  s = Math.min(1, Math.max(0.28, s + geneJitter(rand) * 0.06));
+  l = Math.min(0.78, Math.max(0.28, l + geneJitter(rand) * 0.05));
+  const [r, g, b] = hslToRgb(h, s, l);
+  return color(r, g, b);
+}
+
 class Fish {
   constructor(x, y, traits = {}, rand = Math.random) {
     this.x = x;
@@ -24,6 +95,13 @@ class Fish {
     this.salinityPreference = traits.salinityPreference || 50;
     this.salinityTolerance = traits.salinityTolerance || 20;//a fallback value if not provided
     this.diet = traits.diet || "herbivore";
+    this.bodyRatio = Number(traits.bodyRatio) || 0.6;
+    this.pattern = traits.pattern == null ? 0 : Number(traits.pattern);
+    this.eyeScale = Number(traits.eyeScale) || 1;
+    this.tailSpread = Number(traits.tailSpread) || 1;
+    this.generation = traits.generation || 0;
+    this.accent = traits.accent ? color(traits.accent) : null;
+    this._crowd = 0;
 
     this.lastBreedTime = -Infinity; // timestamp of last breeding
 
@@ -262,7 +340,9 @@ function steerTowardAngle(targetAngle, boost = 1) {
     case "wander":
       const jitter = random(-MAX_TURN/2, MAX_TURN/2);
       this.heading += jitter;
+      this.comfortBias();
       this.updateVelocityFromHeading();
+      break;
 
     default:
       break;
@@ -341,19 +421,30 @@ function steerTowardAngle(targetAngle, boost = 1) {
         return null; // Breeding conditions not met
       }
     
-      // Genetic recombination with mutation
+      // Blend the parents, then mutate. Most changes are small so selection
+      // still accumulates. A few are leaps, so new forms keep appearing.
       let rand = seededRandom; // Use seeded random for consistency
+      let diet = this.diet === other.diet ? this.diet : (rand() < 0.5 ? this.diet : other.diet);
+      if (rand() < 0.06) diet = diet === "herbivore" ? "carnivore" : "herbivore";
+      let pattern = rand() < 0.5 ? this.pattern : other.pattern;
+      if (rand() < 0.14) pattern = floor(rand() * 4);
       let newTraits = {
-        speed: ((this.traitSpeed + other.traitSpeed) / 2) * (0.9 + 0.2 * rand()),
-        size: (this.size + other.size) / 2 * (0.9 + 0.2 * rand()),
-        finSize: (this.finSize + other.finSize) / 2 * (0.9 + 0.2 * rand()),
-        color: lerpColor(color(this.color), color(other.color), 0.3 + 0.4 * rand()),
-        aggression: (this.aggression + other.aggression) / 2 * (0.9 + 0.2 * rand()),
-        lifespan: (this.lifespan + other.lifespan) / 2 * (0.9 + 0.2 * rand()),
-        salinityPreference: (this.salinityPreference + other.salinityPreference) / 2 + (-5 + 10 * rand()),
-        salinityTolerance: (this.salinityTolerance + other.salinityTolerance) / 2 + (-5 + 10 * rand()),
+        speed: mutateGene((this.traitSpeed + other.traitSpeed) / 2, 0.16, 0.45, 4.2, rand),
+        size: mutateGene((this.size + other.size) / 2, 3.2, 14, 68, rand),
+        finSize: mutateGene((this.finSize + other.finSize) / 2, 2.1, 6, 36, rand),
+        color: mutateColorValue(this.color, other.color, rand),
+        accent: mutateColorValue(this.accentColor(), other.accentColor(), rand),
+        aggression: mutateGene((this.aggression + other.aggression) / 2, 0.08, 0, 1, rand),
+        lifespan: mutateGene((this.lifespan + other.lifespan) / 2, 12, 70, 360, rand),
+        salinityPreference: mutateGene((this.salinityPreference + other.salinityPreference) / 2, 6, 0, 100, rand),
+        salinityTolerance: mutateGene((this.salinityTolerance + other.salinityTolerance) / 2, 3, 6, 45, rand),
+        bodyRatio: mutateGene((this.bodyRatio + other.bodyRatio) / 2, 0.045, 0.42, 0.92, rand),
+        eyeScale: mutateGene((this.eyeScale + other.eyeScale) / 2, 0.06, 0.65, 1.5, rand),
+        tailSpread: mutateGene(((this.tailSpread || 1) + (other.tailSpread || 1)) / 2, 0.08, 0.6, 1.8, rand),
+        pattern: pattern,
+        generation: Math.max(this.generation || 0, other.generation || 0) + 1,
         name: fishnames[floor(rand() * fishnames.length)],
-        diet: (this.diet === other.diet) ? this.diet : (rand() < 0.5 ? this.diet : other.diet),
+        diet: diet,
         health: 100
       };
     
@@ -393,8 +484,23 @@ function steerTowardAngle(targetAngle, boost = 1) {
     const sizeFactor = this.size || 1;
     this.energy -= 0.001 * speedFactor * sizeFactor * tickSpeed;
 
-    // fish loses health if salinity is outside its tolerance range
-    const deviation = Math.abs(salinityLevel - this.salinityPreference);
+    if (frameCount % 12 === 0) {
+      let crowd = 0;
+      for (let n = 0; n < fishArray.length; n++) {
+        const neighbor = fishArray[n];
+        if (neighbor === this || !neighbor.alive || neighbor.diet !== this.diet) continue;
+        if (Math.abs(neighbor.salinityPreference - this.salinityPreference) > 14) continue;
+        if (dist(this.x, this.y, neighbor.x, neighbor.y) < 72) crowd++;
+      }
+      this._crowd = crowd;
+    }
+    if (this._crowd > 3) {
+      this.energy -= 0.007 * (this._crowd - 3) * tickSpeed;
+    }
+
+    // Local water, not just the slider. Edge bands stay fresh and salt
+    // while the middle band follows the salinity control.
+    const deviation = Math.abs(localSalinity(this.x) - this.salinityPreference);
     if (deviation > this.salinityTolerance) {
       const overTolerance = deviation - this.salinityTolerance;
 
@@ -436,91 +542,130 @@ if (millis() - this.lastDecisionTime > this.decisionCooldown) {
   }
 
  
-  display() {
-  push();
-  translate(this.x, this.y);
-  let angle = atan2(this.vy, this.vx);
-  rotate(angle);
-  if (this.vx < 0) {
-    scale(1, -1);
-  }
-
-  // BODY (main ellipse)
-// BODY (main ellipse) with diet outline
-  push();
-  if (this.diet === "carnivore") {
-    stroke(255, 0, 0); // Red outline
-  } else if (this.diet === "herbivore") {
-    stroke(0, 255, 0); // Green outline
-  } else {
-    noStroke(); // No outline
-  }
-  strokeWeight(2);
-  fill(this.color);
-  ellipse(0, 0, this.size, this.size * 0.6);
-  pop();
-
-
-  /*
-  fill(this.color);
-  noStroke();
-  ellipse(0, 0, this.size, this.size * 0.6);
-  */
-
-
-  // HEAD (smaller ellipse)
-  fill(lerpColor(this.color, color(255), 0.2));
-  ellipse(this.size * 0.25, 0, this.size * 0.5, this.size * 0.5 * 0.6);
-
-  // TAIL (angled triangle)
-  fill(lerpColor(this.color, color(255), 0.5));
-  let tailW = this.finSize;
-  let tailH = this.size * 0.5;
-  triangle(
-    -this.size / 2, 0,
-    -this.size / 2 - tailW, -tailH / 3,
-    -this.size / 2 - tailW, tailH / 3
-  );
-
-  // TOP FIN (curved)
-  fill(lerpColor(this.color, color(255,255,255), 0.3));
-  beginShape();
-  vertex(-this.size * 0.1, -this.size * 0.3);
-  bezierVertex(
-    0, -this.size * 0.7,
-    this.finSize * 0.5, -this.size * 0.7,
-    this.size * 0.2, -this.size * 0.3
-  );
-  endShape(CLOSE);
-
-  // BOTTOM FIN
-  fill(lerpColor(this.color, color(0,0,0), 0.2));
-  ellipse(0, this.size * 0.25, this.finSize * 0.7, this.finSize * 0.3);
-
-  // EYE
-  fill(255);
-  ellipse(this.size * 0.18, -this.size * 0.1, this.size * 0.13, this.size * 0.13);
-  fill(0);
-  ellipse(this.size * 0.18, -this.size * 0.1, this.size * 0.07, this.size * 0.07);
-  fill(255,255,255,180);
-  ellipse(this.size * 0.20, -this.size * 0.12, this.size * 0.025, this.size * 0.025);
-  
-  // FURROWED EYEBROW for aggressive fish
-  if (this.aggression > 0.5) {
-    stroke(60, 30, 30);
-    strokeWeight(3);
-    line(
-      this.size * 0.13, -this.size * 0.18,
-      this.size * 0.23, -this.size * 0.14
+  accentColor() {
+    if (this.accent) return this.accent;
+    const [h, s, l] = rgbToHsl(red(this.color), green(this.color), blue(this.color));
+    const [r, g, b] = hslToRgb(
+      h + 28,
+      Math.min(1, s * 0.8 + 0.08),
+      Math.min(0.84, Math.max(0.35, l * 0.7 + 0.22))
     );
-    noStroke();
+    this.accent = color(r, g, b);
+    return this.accent;
   }
-  // MOUTH
-  stroke(80, 40, 40);
-  strokeWeight(2);
-  noFill();
-  arc(this.size * 0.28, this.size * 0.05, this.size * 0.08, this.size * 0.05, 0, PI);
 
-  pop();
-}
+  comfortBias() {
+    const sample = 48;
+    const prefer = this.salinityPreference;
+    const here = Math.abs(prefer - localSalinity(this.x));
+    if (here <= this.salinityTolerance * 0.55) return;
+    const left = Math.abs(prefer - localSalinity(this.x - sample));
+    const right = Math.abs(prefer - localSalinity(this.x + sample));
+    if (left >= here && right >= here) return;
+    const dir = left < right ? Math.PI : 0;
+    let diff = dir - this.heading;
+    diff = (diff + Math.PI) % (Math.PI * 2);
+    if (diff < 0) diff += Math.PI * 2;
+    diff -= Math.PI;
+    this.heading += Math.max(-0.09, Math.min(0.09, diff));
+  }
+
+  display() {
+    push();
+    translate(this.x, this.y);
+    const angle = atan2(this.vy, this.vx);
+    rotate(angle);
+    if (this.vx < 0) scale(1, -1);
+    if (typeof selectedFish !== "undefined" && selectedFish === this) {
+      noFill();
+      stroke(255, 206, 110, 230);
+      strokeWeight(3);
+      ellipse(0, 0, this.size + 16, this.size * (this.bodyRatio || 0.6) + 16);
+    }
+    this.renderShape(window);
+    pop();
+  }
+
+  renderShape(g) {
+    const s = this.size;
+    const ratio = this.bodyRatio || 0.6;
+    const bodyH = s * ratio;
+    const fins = this.finSize || s * 0.4;
+    const spread = this.tailSpread || 1;
+    const eyeScale = this.eyeScale || 1;
+    const accent = this.accentColor();
+
+    g.push();
+    g.stroke(this.diet === "carnivore" ? g.color(196, 62, 62) : g.color(36, 140, 78));
+    g.strokeWeight(Math.max(1.25, s * 0.045));
+    g.fill(this.color);
+    g.ellipse(0, 0, s, bodyH);
+
+    if (this.pattern === 1) {
+      g.noStroke();
+      g.fill(accent);
+      const spots = [[-0.22, -0.08, 0.14], [-0.02, 0.1, 0.12], [0.16, -0.06, 0.11], [-0.18, 0.12, 0.09]];
+      for (let i = 0; i < spots.length; i++) {
+        g.ellipse(s * spots[i][0], bodyH * spots[i][1], s * spots[i][2], s * spots[i][2] * 0.82);
+      }
+    } else if (this.pattern === 2) {
+      g.stroke(accent);
+      g.strokeWeight(Math.max(1, s * 0.035));
+      for (let i = -1; i <= 1; i++) {
+        const x = i * s * 0.12;
+        g.line(x - s * 0.02, -bodyH * 0.22, x - s * 0.08, bodyH * 0.22);
+      }
+    } else if (this.pattern === 3) {
+      g.noStroke();
+      g.fill(accent);
+      g.ellipse(-s * 0.02, bodyH * 0.08, s * 0.62, bodyH * 0.32);
+    }
+
+    g.noStroke();
+    g.fill(255, 255, 255, 36);
+    g.ellipse(s * 0.05, -bodyH * 0.16, s * 0.36, bodyH * 0.22);
+
+    g.fill(g.lerpColor(g.color(this.color), g.color(255), 0.2));
+    g.ellipse(s * 0.25, 0, s * 0.5, s * 0.5 * ratio);
+
+    g.fill(g.lerpColor(g.color(this.color), g.color(255), 0.45));
+    const tailH = s * 0.5 * spread;
+    g.triangle(-s / 2, 0, -s / 2 - fins, -tailH / 3, -s / 2 - fins, tailH / 3);
+
+    g.fill(g.lerpColor(g.color(this.color), g.color(255), 0.3));
+    g.beginShape();
+    g.vertex(-s * 0.1, -bodyH * 0.45);
+    g.bezierVertex(0, -bodyH * 0.45 - fins * 0.85, fins * 0.45, -bodyH * 0.45 - fins * 0.7, s * 0.18, -bodyH * 0.42);
+    g.endShape(CLOSE);
+
+    g.fill(g.lerpColor(g.color(this.color), g.color(0), 0.2));
+    g.ellipse(0, bodyH * 0.36, fins * 0.7, fins * 0.28);
+
+    const eyeR = s * 0.13 * eyeScale;
+    g.fill(255);
+    g.ellipse(s * 0.18, -bodyH * 0.16, eyeR, eyeR);
+    g.fill(40, 30, 30);
+    g.ellipse(s * 0.2, -bodyH * 0.16, eyeR * 0.52, eyeR * 0.52);
+    g.fill(255, 255, 255, 200);
+    g.ellipse(s * 0.22, -bodyH * 0.2, eyeR * 0.22, eyeR * 0.22);
+
+    if (this.aggression > 0.55) {
+      g.stroke(60, 30, 30);
+      g.strokeWeight(Math.max(1.5, s * 0.045));
+      g.line(s * 0.1, -bodyH * 0.34, s * 0.26, -bodyH * 0.24);
+      g.noStroke();
+    }
+
+    if (this.diet === "carnivore") {
+      g.noStroke();
+      g.fill(90, 36, 36);
+      g.triangle(s * 0.3, bodyH * 0.04, s * 0.42, bodyH * 0.16, s * 0.3, bodyH * 0.2);
+    } else {
+      g.stroke(80, 40, 40);
+      g.strokeWeight(Math.max(1, s * 0.03));
+      g.noFill();
+      g.arc(s * 0.28, bodyH * 0.08, s * 0.1, s * 0.06, 0, Math.PI);
+    }
+    g.pop();
+  }
 }

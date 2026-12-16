@@ -19,8 +19,9 @@ let sidePanel; //sidepanel stuff
 let salinitySlider;//slider for salinity
 let salinityLevel = 50; // default 50% saltwater
 let salinityLabel;
-let cloneFishBtn = null;
 let customFishPanel = null;
+let fishCountChip = null;
+let bloomChip = null;
 let customFishInputs = {};
 let customFishHistory = [];
 
@@ -35,18 +36,38 @@ function loadJSONAsync(path) {
 /**
  * GLOBAL TANK VARIABLES
  */
+// Matches the transparent glass in assets/melvins_fishtank.png.
 const TANK = {
-  x: () => width / 2,
-  y: () => height / 2,
-  w: () => width * .75,
-  h: () => height * .95,
-  left: () => TANK.x() - TANK.w() / 2,
-  right: () => TANK.x() + TANK.w() / 2,
-  top: () => TANK.y() - TANK.h() * 0.75 / 2,
-  bottom: () => TANK.y() + TANK.h() * 0.65 / 2,
+  x: () => (TANK.left() + TANK.right()) / 2,
+  y: () => (TANK.top() + TANK.bottom()) / 2,
+  w: () => TANK.right() - TANK.left(),
+  h: () => TANK.bottom() - TANK.top(),
+  left: () => width * 0.105,
+  right: () => width * 0.879,
+  top: () => height * 0.108,
+  bottom: () => height * 0.803,
   usableWidth: () => TANK.w(),
-  usableHeight: () => TANK.h() * 0.75
+  usableHeight: () => TANK.h()
 };
+
+function shelfMetrics() {
+  const bookH = constrain(height * 0.2, 108, 168);
+  const bookW = bookH * (469 / 531);
+  const canH = constrain(height * 0.24, 124, 204);
+  const canW = canH * (252 / 448);
+  const bookX = Math.max(8, width * 0.012);
+  const bookY = height - bookH - 6;
+  return {
+    bookX: bookX,
+    bookY: bookY,
+    bookW: bookW,
+    bookH: bookH,
+    canX: bookX + bookW * 0.72,
+    canY: TANK.bottom() - canH * 0.78,
+    canW: canW,
+    canH: canH
+  };
+}
 
   let savedStats1 = "nothing";
   let savedStats2 = "nothing";
@@ -75,7 +96,11 @@ function loadfish() {
       salinityPreference: f.salinityPreference,
       salinityTolerance: f.salinityTolerance,
       name: random(fishnames),
-
+      bodyRatio: 0.48 + (i % 5) * 0.08,
+      pattern: i % 4,
+      eyeScale: 0.8 + (i % 4) * 0.15,
+      tailSpread: 0.75 + (i % 3) * 0.3,
+      generation: 0
     };
     traits.diet = (i % 2 === 0) ? "herbivore" : "carnivore";
     
@@ -93,19 +118,28 @@ function spawnRandomFishFromJSON() {
   const f = fishData[randomIndex];
 
   let traits = {
-    speed: f.speed,
-    finSize: f.finSize,
-    size: f.size,
-    color: color(f.color[0], f.color[1], f.color[2]),
-    aggression: f.aggression,
-    lifespan: f.lifespan,
-    health: f.health,
-    salinityPreference: f.salinityPreference,
-    salinityTolerance: f.salinityTolerance,
+    speed: constrain(f.speed * lerp(0.88, 1.12, rand()), 0.45, 4.2),
+    finSize: constrain(f.finSize * lerp(0.85, 1.2, rand()), 6, 36),
+    size: constrain(f.size * lerp(0.9, 1.12, rand()), 14, 68),
+    color: color(
+      constrain(f.color[0] + lerp(-24, 24, rand()), 0, 255),
+      constrain(f.color[1] + lerp(-24, 24, rand()), 0, 255),
+      constrain(f.color[2] + lerp(-24, 24, rand()), 0, 255)
+    ),
+    aggression: constrain(f.aggression + lerp(-0.08, 0.08, rand()), 0, 1),
+    lifespan: f.lifespan * lerp(0.92, 1.08, rand()),
+    health: f.health || 100,
+    salinityPreference: constrain(f.salinityPreference + lerp(-8, 8, rand()), 0, 100),
+    salinityTolerance: constrain((f.salinityTolerance || 20) + lerp(-4, 4, rand()), 6, 45),
     name: fishnames[floor(rand() * fishnames.length)],
+    bodyRatio: lerp(0.46, 0.86, rand()),
+    pattern: floor(rand() * 4),
+    eyeScale: lerp(0.75, 1.35, rand()),
+    tailSpread: lerp(0.7, 1.55, rand()),
+    generation: 0
   };
 
-  traits.diet = rand() < 0.5 ? "herbivore" : "carnivore";
+  traits.diet = rand() < 0.42 ? "carnivore" : "herbivore";
 
   let x = lerp(TANK.left() + traits.size/2, TANK.right() - traits.size/2, rand());
   let y = lerp(TANK.top() + traits.size/2, TANK.bottom() - traits.size/2, rand());
@@ -166,33 +200,45 @@ function getRandomTraitNumber(min, max){
 /**
  * Always maintain  planktoncount of plankton in the tank
  */
+function pointInWater(rand, bloomBias) {
+  let x = lerp(TANK.left(), TANK.right(), rand());
+  const y = lerp(TANK.top(), TANK.bottom(), rand());
+  if (bloomBias && rand() < 0.7) {
+    const bloom = currentBloom();
+    const lo = bloom.x0 + 6;
+    const hi = Math.max(lo + 1, bloom.x1 - 6);
+    x = lerp(lo, hi, rand());
+  }
+  return { x: x, y: y };
+}
+
+function spawnPlankton(x, y, rand) {
+  const size = lerp(3, 6, rand());
+  const speed = lerp(0.5, 1.5, rand());
+  planktonArray.push(new Plankton(x, y, {
+    size: size,
+    speed: speed,
+    tint: tintForX(x)
+  }, rand));
+}
+
 function maintainPlanktonCount() {
-    while (planktonArray.length < planktoncount) {
-        let size = random(3, 6);
-        let speed = random(0.5, 1.5); 
-        let x = random(TANK.left() + size / 2, TANK.right() - size / 2);
-        let y = random(TANK.top() + size / 2, TANK.bottom() - size / 2);
-        planktonArray.push(new Plankton(x, y, { size: size, speed: speed }));
-    }
+  while (planktonArray.length < planktoncount) {
+    const spot = pointInWater(Math.random, false);
+    spawnPlankton(spot.x, spot.y, Math.random);
+  }
 }
 
 function generatePlaknton() {
-  let size = random(3, 6);
-        let speed = random(0.5, 1.5); 
-        let x = random(TANK.left() + size / 2, TANK.right() - size / 2);
-        let y = random(TANK.top() + size / 2, TANK.bottom() - size / 2);
-        planktonArray.push(new Plankton(x, y, { size: size, speed: speed }));
+  const spot = pointInWater(Math.random, true);
+  spawnPlankton(spot.x, spot.y, Math.random);
 }
 
 function generateInitialPlankton(count, useSeededRandom = false) {
   const rand = useSeededRandom ? seededRandom : Math.random;
-  
   while (planktonArray.length < count) {
-    let size = lerp(3, 6, rand());
-    let speed = lerp(0.5, 1.5, rand()); 
-    let x = lerp(TANK.left() + size / 2, TANK.right() - size / 2, rand());
-    let y = lerp(TANK.top() + size / 2, TANK.bottom() - size / 2, rand());
-    planktonArray.push(new Plankton(x, y, { size: size, speed: speed }));
+    const spot = pointInWater(rand, false);
+    spawnPlankton(spot.x, spot.y, rand);
   }
 }
 
@@ -204,16 +250,6 @@ function preload() {
   
  
   preloadFeeder();
-}
-
-/**
- * screen display of fish count
- */
-function displayfishcount() {
-  fill(255);
-  textSize(16);
-  textAlign(LEFT, TOP);
-  text('Fish Count: ' + fishArray.length, 10, 10);
 }
 
 async function setupnames() {
@@ -233,6 +269,7 @@ async function setup() {
 
   cnv = createCanvas(windowWidth, windowHeight);
   cnv.position(0, 0);
+  cnv.style("z-index", "1");
   imageMode(CENTER);
 
   fishNamesData = await loadJSONAsync('./assets/fishnames.json');
@@ -245,136 +282,150 @@ async function setup() {
 
 
 
-let container = createDiv(); // Outer container
-container.class('side-panel-container');
-container.parent(document.body); // important
+  const dock = createDiv();
+  dock.addClass("settings-dock");
+  dock.parent(document.body);
 
-let wrapper = createDiv();
-wrapper.addClass('panel-wrapper');
-wrapper.parent(container);
+  const wrapper = createDiv();
+  wrapper.addClass("panel-wrapper");
+  wrapper.parent(dock);
 
-let toggle = createButton('');
-toggle.addClass('panel-toggle');
-wrapper.addClass('collapsed');
-toggle.parent(container); // sibling of wrapper
+  const toggle = createButton("");
+  toggle.addClass("settings-tab");
+  toggle.parent(dock);
+  toggle.attribute("aria-label", "Tank settings");
+  toggle.attribute("aria-expanded", "false");
+  toggle.html('<span class="tab-glyph">⚙</span><span class="tab-label">Tank</span>');
+  toggle.mousePressed(() => {
+    dock.toggleClass("open");
+    toggle.attribute("aria-expanded", dock.hasClass("open") ? "true" : "false");
+  });
 
-toggle.mousePressed(() => {
-  wrapper.toggleClass('collapsed');
-  wrapper.toggleClass('expanded');
-  const isCollapsed = wrapper.hasClass('collapsed');
-  toggle.html(isCollapsed ? ' ' : '☰');
-});
+  const controlPanel = createDiv();
+  controlPanel.addClass("control-panel");
+  controlPanel.parent(wrapper);
 
-
-// Create control panel inside wrapper
-const controlPanel = createDiv();
-controlPanel.class('control-panel');
-controlPanel.parent(wrapper);
-
-
-
-  // Seed label + input + regen button
-  const seedLabel = createDiv('Seed');
-  seedLabel.parent(controlPanel);
-  seedLabel.class('seed-label');
-
-
+  const seedSection = panelSection(controlPanel, "World");
+  const seedLabel = createDiv("Seed");
+  seedLabel.parent(seedSection);
+  seedLabel.addClass("seed-label");
   const seedInput = createInput(seed);
-  seedInput.parent(controlPanel);
-  seedInput.input(() => seed = seedInput.value());
-
-  const regenButton = createButton('Regenerate with Seed');
-  regenButton.parent(controlPanel);
-  regenButton.class('seed-regen-button');
+  seedInput.parent(seedSection);
+  seedInput.input(() => { seed = seedInput.value(); });
+  const regenButton = createButton("Regenerate with seed");
+  regenButton.parent(seedSection);
+  regenButton.addClass("panel-button");
   regenButton.mousePressed(() => {
-    fishArray      = [];
-    planktonArray  = [];
-    seededRandom   = seededRandomGenerator(seed);
+    fishArray = [];
+    planktonArray = [];
+    selectedFish = null;
+    seededRandom = seededRandomGenerator(seed || "fishtank");
+    resetBloom();
     generateRandomFish(10, true);
     generateInitialPlankton(initialPlanktonCount, true);
   });
+  note(seedSection, "The same seed rebuilds the same opening cast.");
 
-  //custom fish builder
-  customFishBtn = createButton('Custom Fish Creator');
-  customFishBtn.parent(controlPanel);
-  customFishBtn.class('spawn-button');
-  customFishBtn.style('margin-top', '10px');
-  customFishBtn.mousePressed(showCustomFishPanel);
-
-
-  // Speed slider + label
-  tickLabel  = createDiv('Speed: ' + tickSpeed.toFixed(2) + 'x');
-  tickLabel.parent(controlPanel);
-  tickLabel.class('tick-label');
-
+  const timeSection = panelSection(controlPanel, "Time");
+  tickLabel = createDiv("Speed: " + tickSpeed.toFixed(2) + "x");
+  tickLabel.parent(timeSection);
+  tickLabel.addClass("tick-label");
   tickSlider = createSlider(0.1, 3, 1, 0.01);
-  tickSlider.parent(controlPanel);
+  tickSlider.parent(timeSection);
+  tickSlider.style("width", "100%");
 
-  // Salinity slider + label
-  salinityLabel = createDiv('Salinity: ' + salinityLevel + '%');
-  salinityLabel.parent(controlPanel);
-  salinityLabel.class('salinity-label');
-
+  const waterSection = panelSection(controlPanel, "Water");
+  salinityLabel = createDiv("Salinity: " + salinityLevel + "%");
+  salinityLabel.parent(waterSection);
+  salinityLabel.addClass("salinity-label");
   salinitySlider = createSlider(0, 100, 50, 1);
-  salinitySlider.parent(controlPanel);
+  salinitySlider.parent(waterSection);
+  salinitySlider.style("width", "100%");
+  note(waterSection, "The middle band follows this slider. Fresh water stays on the left and salt on the right, and both drift, so more than one kind of fish can last.");
 
-
-  const planktonStaticLabel = createDiv('Plankton Rate');
-  planktonStaticLabel.parent(controlPanel);
-  planktonStaticLabel.class('salinity-label');
-  
-
+  const foodSection = panelSection(controlPanel, "Food");
+  const planktonStaticLabel = createDiv("Plankton rate");
+  planktonStaticLabel.parent(foodSection);
+  planktonStaticLabel.addClass("salinity-label");
   planktonRateSlider = createSlider(0, 100, 50);
-  planktonRateSlider.parent(controlPanel);
-  planktonRateSlider.style('width', '100%');
-  planktonRateSlider.class('control-slider');
+  planktonRateSlider.parent(foodSection);
+  planktonRateSlider.style("width", "100%");
+  planktonRateLabel = createDiv("Rate: 50%");
+  planktonRateLabel.parent(foodSection);
+  planktonRateLabel.addClass("salinity-label");
+  note(foodSection, "A bloom also drops extra food in one band at a time. Drag the canister over the water and let go to feed a spot by hand.");
 
-  // Plankton value label (this will update in draw)
-  planktonRateLabel = createDiv('Rate: 50% (cooldown 40 ms)');
-  planktonRateLabel.parent(controlPanel);
-  planktonRateLabel.class('salinity-label');
+  const fishSection = panelSection(controlPanel, "Fish");
+  const customFishBtn = createButton("Custom fish creator");
+  customFishBtn.parent(fishSection);
+  customFishBtn.addClass("panel-button");
+  customFishBtn.mousePressed(() => showCustomFishPanel());
+  const spawnButton = createButton("Spawn random fish");
+  spawnButton.parent(fishSection);
+  spawnButton.addClass("panel-button");
+  spawnButton.mousePressed(spawnRandomFishFromJSON);
+  const guideButton = createButton("Show the guide");
+  guideButton.parent(fishSection);
+  guideButton.addClass("panel-button panel-button-quiet");
+  guideButton.mousePressed(() => startTankGuide(true));
 
+  const hud = createDiv();
+  hud.addClass("hud");
+  hud.parent(document.body);
+  fishCountChip = createDiv("0 swimming");
+  fishCountChip.addClass("hud-chip");
+  fishCountChip.parent(hud);
+  bloomChip = createDiv("Bloom");
+  bloomChip.addClass("hud-chip");
+  bloomChip.parent(hud);
+  const hudGuide = createButton("Guide");
+  hudGuide.addClass("hud-chip hud-button");
+  hudGuide.parent(hud);
+  hudGuide.mousePressed(() => startTankGuide(true));
 
-  // Spawn button
-const spawnButtonDiv = createDiv(); 
-spawnButtonDiv.parent(controlPanel);
-const spawnButton = createButton('Spawn Random Fish');
-spawnButton.class('spawn-button'); 
-spawnButton.parent(spawnButtonDiv);
-spawnButton.mousePressed(spawnRandomFishFromJSON);
-
-
-
-  
-
-  // ---------- RIGHT-HAND FISH STATS PANEL ----------
-  // Anchored to the top-right corner with a small margin so it never spills
-  // past the edge of the canvas. this.x is the horizontal CENTER of the panel.
-  const panelMargin = 24;
-  const panelW = 300;
-  sidePanel = new SidePanel(width - panelMargin - panelW / 2, 10, panelW, height - 300);
-
-  // ---------- Almanac ----------
-  almanac = new Almanac();
+  sidePanel = new SidePanel();
   almanac.setup();
+  startTankGuide(false);
 }
-//nclonign button on side pame;
+
+function panelSection(parent, kicker) {
+  const section = createDiv();
+  section.addClass("panel-section");
+  section.parent(parent);
+  const label = createDiv(kicker);
+  label.addClass("panel-kicker");
+  label.parent(section);
+  return section;
+}
+
+function note(parent, text) {
+  const line = createDiv(text);
+  line.addClass("panel-note");
+  line.parent(parent);
+  return line;
+}
 function cloneSelectedFish(fish) {
-  let cloneTraits = {
+  const cloneTraits = {
     name: fish.name + " (Clone)",
-    speed: fish.speed,
+    speed: fish.traitSpeed || fish.speed,
     finSize: fish.finSize,
     size: fish.size,
     color: fish.color,
+    accent: fish.accentColor(),
     aggression: fish.aggression,
     lifespan: fish.lifespan,
-    health: fish.health,
+    health: fish.maxHealth || 100,
     salinityPreference: fish.salinityPreference,
     salinityTolerance: fish.salinityTolerance,
-    diet: fish.diet
+    diet: fish.diet,
+    bodyRatio: fish.bodyRatio,
+    pattern: fish.pattern,
+    eyeScale: fish.eyeScale,
+    tailSpread: fish.tailSpread,
+    generation: fish.generation || 0
   };
-  let x = fish.x + 30;
-  let y = fish.y + 30;
+  const x = constrain(fish.x + 28, TANK.left(), TANK.right());
+  const y = constrain(fish.y + 18, TANK.top(), TANK.bottom());
   fishArray.push(new Fish(x, y, cloneTraits));
 }
 
@@ -382,150 +433,182 @@ function cloneSelectedFish(fish) {
 
 
 
+function closeCustomFishPanel() {
+  if (!customFishPanel) return;
+  if (customFishPanel._preview) customFishPanel._preview.remove();
+  if (customFishPanel._backdrop) customFishPanel._backdrop.remove();
+  customFishPanel.remove();
+  customFishPanel = null;
+}
+
 function showCustomFishPanel(traits) {
-  if (customFishPanel) customFishPanel.remove();
+  closeCustomFishPanel();
   customFishInputs = {};
 
+  const backdrop = createDiv();
+  backdrop.addClass("modal-backdrop");
+  backdrop.parent(document.body);
+  backdrop.mousePressed(closeCustomFishPanel);
+
   customFishPanel = createDiv();
-  customFishPanel.class('custom-fish-panel');
-  customFishPanel.position(windowWidth / 2 - 210, windowHeight / 2 - 480);
-  customFishPanel.style('width', '480px');
-  customFishPanel.style('height', '960px');
-  customFishPanel.style('background', '#fff8f0'); // matches your .control-panel
-  customFishPanel.style('border', '2px solid #deb887');
-  customFishPanel.style('border-radius', '16px');
-  customFishPanel.style('padding', '28px 24px 14px 24px');
-  customFishPanel.style('box-shadow', '0 0 28px #b97a5677');
-  customFishPanel.style('z-index', '10001');
-  customFishPanel.style('position', 'fixed');
-  customFishPanel.style('display', 'flex');
-  customFishPanel.style('flex-direction', 'column');
-  customFishPanel.style('gap', '8px');
+  customFishPanel.addClass("custom-fish-panel");
+  customFishPanel.parent(document.body);
+  customFishPanel._backdrop = backdrop;
 
-  // Close button
-  let closeBtn = createButton('×');
-  closeBtn.parent(customFishPanel);
-  closeBtn.style('position', 'absolute');
-  closeBtn.style('right', '18px');
-  closeBtn.style('top', '8px');
-  closeBtn.style('background', 'none');
-  closeBtn.style('border', 'none');
-  closeBtn.style('font-size', '28px');
-  closeBtn.style('color', '#b97a56');
-  closeBtn.style('cursor', 'pointer');
-  closeBtn.mousePressed(() => customFishPanel.remove());
+  const head = createDiv();
+  head.addClass("creator-head");
+  head.parent(customFishPanel);
+  const titles = createDiv();
+  titles.parent(head);
+  const kicker = createDiv("By hand");
+  kicker.addClass("inspector-kicker");
+  kicker.parent(titles);
+  const title = createElement("h2", "Custom fish");
+  title.parent(titles);
+  const closeBtn = createButton("×");
+  closeBtn.addClass("icon-btn");
+  closeBtn.attribute("aria-label", "Close creator");
+  closeBtn.parent(head);
+  closeBtn.mousePressed(closeCustomFishPanel);
 
-  // Title
-  let title = createElement('h2', 'Custom Fish Creator');
-  title.parent(customFishPanel);
-  title.style('margin', '0 0 10px 0');
-  title.style('text-align', 'center');
-  title.style('color', '#5c3200');
+  const preview = createImg("", "Preview of the custom fish");
+  preview.addClass("creator-preview");
+  preview.parent(customFishPanel);
+  const previewPg = createGraphics(260, 110);
+  previewPg.pixelDensity(2);
+  customFishPanel._preview = previewPg;
 
-  // Defaults or reload
-  let t = traits || {
-    name: 'MyFish',
+  const saved = traits || {
+    name: "MyFish",
     speed: 2,
     finSize: 15,
     size: 30,
-    color: '#33aaff',
+    color: "#33aaff",
     aggression: 0.4,
     lifespan: 140,
     health: 100,
     salinityPreference: 50,
     salinityTolerance: 20,
-    diet: 'herbivore'
+    bodyRatio: 0.6,
+    pattern: 0,
+    diet: "herbivore"
   };
 
-  // Build inputs for each trait
-  let fields = [
-    ['Name:', 'name', createInput(t.name)],
-    ['Speed:', 'speed', createSlider(0.5, 3.5, t.speed, 0.05)],
-    ['Fin Size:', 'finSize', createSlider(5, 30, t.finSize, 1)],
-    ['Body Size:', 'size', createSlider(15, 60, t.size, 1)],
-    ['Color:', 'color', createInput(t.color, 'color')],
-    ['Aggression:', 'aggression', createSlider(0, 1, t.aggression, 0.01)],
-    ['Lifespan:', 'lifespan', createSlider(80, 300, t.lifespan, 1)],
-    ['Health:', 'health', createSlider(10, 200, t.health, 1)],
-    ['Salinity Pref.:', 'salinityPreference', createSlider(0, 100, t.salinityPreference, 1)],
-    ['Salinity Tol.:', 'salinityTolerance', createSlider(5, 50, t.salinityTolerance, 1)],
-    ['Diet:', 'diet', (() => {
-      let sel = createSelect();
-      sel.option('herbivore');
-      sel.option('carnivore');
-      sel.value(t.diet);
-      return sel;
-    })()]
+  const dietSelect = createSelect();
+  dietSelect.option("herbivore");
+  dietSelect.option("carnivore");
+  dietSelect.value(saved.diet || "herbivore");
+
+  const patternSelect = createSelect();
+  for (let i = 0; i < PATTERN_NAMES.length; i++) patternSelect.option(PATTERN_NAMES[i], String(i));
+  patternSelect.value(String(saved.pattern || 0));
+
+  const fields = [
+    ["Name", "name", createInput(saved.name)],
+    ["Speed", "speed", createSlider(0.5, 3.5, saved.speed, 0.05)],
+    ["Fin size", "finSize", createSlider(5, 30, saved.finSize, 1)],
+    ["Body size", "size", createSlider(15, 60, saved.size, 1)],
+    ["Body shape", "bodyRatio", createSlider(0.45, 0.9, saved.bodyRatio || 0.6, 0.01)],
+    ["Color", "color", createInput(saved.color, "color")],
+    ["Aggression", "aggression", createSlider(0, 1, saved.aggression, 0.01)],
+    ["Lifespan", "lifespan", createSlider(80, 300, saved.lifespan, 1)],
+    ["Health", "health", createSlider(10, 200, saved.health, 1)],
+    ["Salinity preference", "salinityPreference", createSlider(0, 100, saved.salinityPreference, 1)],
+    ["Salinity tolerance", "salinityTolerance", createSlider(5, 50, saved.salinityTolerance, 1)],
+    ["Pattern", "pattern", patternSelect],
+    ["Diet", "diet", dietSelect]
   ];
 
-  for (let [label, key, input] of fields) {
-    let div = createDiv(label);
-    div.parent(customFishPanel);
-    div.style('font-size', '16px');
-    div.style('font-weight', '600');
-    div.style('color', '#5c3200');
-    input.parent(customFishPanel);
-    input.style('margin-bottom', '8px');
-    customFishInputs[key] = input;
+  function refreshPreview() {
+    const draft = readCustomTraits();
+    const fish = new Fish(0, 0, draft);
+    previewPg.clear();
+    previewPg.push();
+    previewPg.translate(150, 58);
+    previewPg.scale(78 / Math.max(fish.size + fish.finSize, 20));
+    fish.renderShape(previewPg);
+    previewPg.pop();
+    preview.attribute("src", previewPg.elt.toDataURL("image/png"));
   }
 
-  // Create button
-  let confirmBtn = createButton('Create Fish');
-  confirmBtn.parent(customFishPanel);
-  confirmBtn.class('spawn-button');
-  confirmBtn.style('margin-top', '16px');
-  confirmBtn.mousePressed(() => {
-    createCustomFish();
-  });
+  for (let i = 0; i < fields.length; i++) {
+    const label = createDiv(fields[i][0]);
+    label.addClass("field-label");
+    label.parent(customFishPanel);
+    const input = fields[i][2];
+    input.parent(customFishPanel);
+    input.style("width", "100%");
+    customFishInputs[fields[i][1]] = input;
+    if (input.input) input.input(refreshPreview);
+    if (input.changed) input.changed(refreshPreview);
+  }
 
-  // History buttons 
+  const confirmBtn = createButton("Create fish");
+  confirmBtn.parent(customFishPanel);
+  confirmBtn.addClass("panel-button");
+  confirmBtn.mousePressed(createCustomFish);
+  refreshPreview();
+
   if (customFishHistory.length > 0) {
-    let historyTitle = createDiv('Last 5 Custom Fishes:').parent(customFishPanel);
-    historyTitle.style('margin', '18px 0 6px 0');
-    historyTitle.style('font-size', '15px');
-    historyTitle.style('font-weight', '600');
-    historyTitle.style('color', '#5c3200');
-    let historyDiv = createDiv().parent(customFishPanel);
+    const historyTitle = createDiv("Recent fish");
+    historyTitle.addClass("field-label");
+    historyTitle.parent(customFishPanel);
+    const historyDiv = createDiv();
+    historyDiv.addClass("history-row");
+    historyDiv.parent(customFishPanel);
     for (let i = 0; i < customFishHistory.length; i++) {
-      let quickBtn = createButton(customFishHistory[i].name || 'Custom Fish');
+      const quickBtn = createButton(customFishHistory[i].name || "Custom fish");
+      quickBtn.addClass("history-chip");
       quickBtn.parent(historyDiv);
-      quickBtn.style('margin', '2px 5px 2px 0');
-      quickBtn.style('background', '#eecfa4');
-      quickBtn.style('color', '#7c4a03');
-      quickBtn.style('font-size', '14px');
-      quickBtn.style('border-radius', '6px');
-      quickBtn.mousePressed(() => {
-        showCustomFishPanel(customFishHistory[i]);
-      });
+      const savedTraits = customFishHistory[i];
+      quickBtn.mousePressed(() => showCustomFishPanel(savedTraits));
     }
   }
 }
 
-function createCustomFish() {
-  let traits = {
-    name: customFishInputs.name.value(),
+function readCustomTraits() {
+  return {
+    name: customFishInputs.name.value() || "MyFish",
     speed: Number(customFishInputs.speed.value()),
     finSize: Number(customFishInputs.finSize.value()),
     size: Number(customFishInputs.size.value()),
+    bodyRatio: Number(customFishInputs.bodyRatio.value()),
     color: color(customFishInputs.color.value()),
     aggression: Number(customFishInputs.aggression.value()),
     lifespan: Number(customFishInputs.lifespan.value()),
     health: Number(customFishInputs.health.value()),
     salinityPreference: Number(customFishInputs.salinityPreference.value()),
     salinityTolerance: Number(customFishInputs.salinityTolerance.value()),
-    diet: customFishInputs.diet.value()
+    pattern: Number(customFishInputs.pattern.value()),
+    diet: customFishInputs.diet.value(),
+    generation: 0
   };
-  let x = random(TANK.left() + traits.size / 2, TANK.right() - traits.size / 2);
-  let y = random(TANK.top() + traits.size / 2, TANK.bottom() - traits.size / 2);
+}
+
+function createCustomFish() {
+  const traits = readCustomTraits();
+  const x = random(TANK.left() + traits.size / 2, TANK.right() - traits.size / 2);
+  const y = random(TANK.top() + traits.size / 2, TANK.bottom() - traits.size / 2);
   fishArray.push(new Fish(x, y, traits));
 
-  // Save last few fish to history
-  let toSave = Object.assign({}, traits);
-  toSave.color = customFishInputs.color.value(); // HEX for reloading
+  const toSave = {
+    name: traits.name,
+    speed: traits.speed,
+    finSize: traits.finSize,
+    size: traits.size,
+    bodyRatio: traits.bodyRatio,
+    color: customFishInputs.color.value(),
+    aggression: traits.aggression,
+    lifespan: traits.lifespan,
+    health: traits.health,
+    salinityPreference: traits.salinityPreference,
+    salinityTolerance: traits.salinityTolerance,
+    pattern: traits.pattern,
+    diet: traits.diet
+  };
   customFishHistory.unshift(toSave);
   if (customFishHistory.length > 5) customFishHistory.pop();
-
-  if (customFishPanel) customFishPanel.remove();
+  closeCustomFishPanel();
 }
 
 
@@ -556,65 +639,48 @@ function draw() {
   }
   
   
-  // maintainPlanktonCount();
-  displayfishcount();
+  tickLabel.html("Speed: " + tickSpeed.toFixed(2) + "x");
+  salinityLabel.html("Salinity: " + salinityLevel + "%");
 
-  // Update the label text and keep it below the slider
-  tickLabel.html('Speed: ' + tickSpeed.toFixed(2) + 'x');
-  salinityLabel.html('Salinity: ' + salinityLevel + '%');
-
-
-    drawFeeder();
-    updateAndDrawFood();
-
-    
+  drawFeeder();
+  updateAndDrawFood();
   sidePanel.display(selectedFish);
-  almanac.display();
-  almanac.update();
 
-  // Show/hide Clone Fish button:
-  if (selectedFish && !cloneFishBtn) {
-    cloneFishBtn = createButton('Clone Fish');
-    cloneFishBtn.mousePressed(() => {
-      cloneSelectedFish(selectedFish);
-    });
-    cloneFishBtn.elt.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-    });
-    cloneFishBtn.position(width - 190, 90); // Adjust X/Y as needed!
-    cloneFishBtn.size(120, 34);
-    cloneFishBtn.style('font-size', '15px');
-    cloneFishBtn.style('background', '#50ba77');
-    cloneFishBtn.style('color', '#fff');
-    cloneFishBtn.style('border', 'none');
-    cloneFishBtn.style('border-radius', '8px');
-    cloneFishBtn.style('cursor', 'pointer');
-    cloneFishBtn.mousePressed(() => {
-      cloneSelectedFish(selectedFish);
-    });
-  } else if (!selectedFish && cloneFishBtn) {
-    cloneFishBtn.remove();
-    cloneFishBtn = null;
+  if (fishCountChip) {
+    fishCountChip.html(fishArray.length + " swimming");
+    bloomChip.html("Bloom · " + currentBloom().name);
   }
 }
 
-function showFishName() {//rounded the stats so it doesn't look too cluttered
-  for (let fish of fishArray) {
-    if (fish.isMouseOver()) {
-      let stats = 
-       `Name: ${fish.name}\n`
-      fill(255, 230);
-      stroke(0);
-      strokeWeight(2);
-      textAlign(LEFT, TOP);
-      textSize(14);
-      text(stats, fish.x + fish.size / 2 + 10, fish.y - fish.size / 2);
-      fill(255, 255);
-
-      
+function showFishName() {
+  let hovered = null;
+  for (let i = fishArray.length - 1; i >= 0; i--) {
+    const fish = fishArray[i];
+    if (fish.alive && fish.isMouseOver()) {
+      hovered = fish;
+      break;
     }
-
   }
+  if (!hovered || hovered === selectedFish) return;
+
+  const label = hovered.name;
+  push();
+  textSize(13);
+  const padX = 8;
+  const boxW = textWidth(label) + padX * 2;
+  const boxH = 22;
+  let x = hovered.x + hovered.size * 0.35;
+  let y = hovered.y - hovered.size * 0.45 - boxH;
+  x = constrain(x, TANK.left() + 4, TANK.right() - boxW - 4);
+  y = constrain(y, TANK.top() + 18, TANK.bottom() - boxH - 4);
+  rectMode(CORNER);
+  noStroke();
+  fill(255, 250, 243, 235);
+  rect(x, y, boxW, boxH, 8);
+  fill(61, 41, 20);
+  textAlign(LEFT, CENTER);
+  text(label, x + padX, y + boxH / 2 + 1);
+  pop();
 }
 
 /**
@@ -635,9 +701,15 @@ function generateRandomFish(count, useSeededRandom = false) {
       ),
       aggression: rand(),
       lifespan: lerp(80, 250, rand()),
-      salinityPreference: rand() > 0.5 ? 80 : 10,
-      salinityTolerance: lerp(10, 30, rand()),
+      salinityPreference: lerp(0, 100, rand()),
+      salinityTolerance: lerp(8, 28, rand()),
       name: fishnames[floor(rand() * fishnames.length)],
+      diet: rand() < 0.38 ? "carnivore" : "herbivore",
+      bodyRatio: lerp(0.45, 0.88, rand()),
+      pattern: floor(rand() * 4),
+      eyeScale: lerp(0.7, 1.35, rand()),
+      tailSpread: lerp(0.65, 1.6, rand()),
+      generation: 0
     };
 
     // Position using seeded random
@@ -716,8 +788,6 @@ function saveFishStats() {
 
 
 function mousePressed() {
-  console.log("Mouse pressed at: ", mouseX, mouseY);
-  //fish sellection handler for side panel
   selectedFish = null;
   for (let fish of fishArray) {
     if (dist(mouseX, mouseY, fish.x, fish.y) < fish.size / 2) {
@@ -741,7 +811,14 @@ function mouseReleased() {
 //SID E PANEL STUFF
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
-  const panelMargin = 24;
-  const panelW = 300;
-  sidePanel = new SidePanel(width - panelMargin - panelW / 2, 10, panelW, height - 300);
+  bubbleCanvasW = 0;
+  applyFeederLayout();
+  if (almanac && almanac.layout) almanac.layout();
+}
+
+function keyPressed() {
+  if (keyCode !== ESCAPE) return;
+  if (almanac && almanac.visible) almanac.close();
+  else if (customFishPanel) closeCustomFishPanel();
+  else selectedFish = null;
 }
