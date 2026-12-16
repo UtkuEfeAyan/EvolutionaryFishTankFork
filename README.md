@@ -12,12 +12,14 @@ Fish live in a shared tank, eat plankton or each other, breed with compatible pa
 
 ## Features
 
-- **Evolutionary genetics** — offspring inherit blended traits (speed, size, fin size, color, aggression, lifespan, salinity preference) with random mutations
-- **Two diets** — herbivores eat plankton; carnivores hunt herbivores
+- **Evolutionary genetics** — offspring inherit blended traits (speed, size, fins, body shape, pattern, eye size, tail, color, aggression, lifespan, salinity preference) with small mutations and occasional larger leaps, including rare diet changes
+- **Three drifting waters** — fresh, brackish, and salt bands move across the tank. The salinity slider drives the middle band. Fish drift toward water that fits them, and a rotating bloom feeds one band at a time
+- **Two diets** — herbivores eat plankton; carnivores hunt herbivores. Outlines stay green and red
 - **State machine AI** — fish wander, hunt prey, or flee predators based on a cone-shaped field of vision
-- **Salinity system** — each fish has a preferred salinity level and a tolerance range; fish outside their tolerance gradually lose health
-- **Interactive side panel** — click any fish to inspect its live stats (name, energy, health, age, speed, aggression, diet, salinity preference, and more)
-- **Fish Almanac** — browse the history of fish that have lived in the tank
+- **Salinity system** — each fish has a preferred salinity and a tolerance; water outside that range costs health, and crowded lookalikes compete
+- **Fish record** — click any fish for a live card: energy, health, generation, pattern, and whether it is thriving where it swims
+- **Fish Almanac** — a viewport-sized record of every fish alive. Click a card to follow that fish
+- **Guide** — a short first-visit tour of the book, the canister, the Tank tab, and the three waters
 - **Custom fish creator** — design and spawn your own fish with hand-picked traits
 - **Clone fish** — clone a selected fish directly into the tank
 - **Real-time controls**:
@@ -30,12 +32,13 @@ Fish live in a shared tank, eat plankton or each other, breed with compatible pa
 | Action | How |
 |---|---|
 | Inspect a fish | Click on any fish |
-| Dismiss side panel | Click elsewhere in the tank |
-| Adjust tick speed | Use the **Tick Speed** slider |
-| Adjust plankton spawn rate | Use the **Plankton Rate** slider |
-| Adjust salinity | Use the **Salinity** slider |
-| Clone selected fish | Click **Clone Fish** (visible when a fish is selected) |
-| Create a custom fish | Use the **Custom Fish** panel |
+| Dismiss the record | Click elsewhere in the tank, the ×, or Escape |
+| Open settings | Click the **Tank** tab on the left edge |
+| Adjust tick speed, plankton, or salinity | Use the sliders in the Tank tab |
+| Clone selected fish | Click **Clone fish** on its record |
+| Create a custom fish | Use **Custom fish creator** in the Tank tab |
+| Open the almanac | Click the book on the lower-left shelf |
+| Replay the guide | Click **Guide** |
 
 ## Tech Stack
 
@@ -65,9 +68,11 @@ Evolutionary-Fish-Tank/
 │       ├── planktonclass.js    # Plankton class
 │       ├── updateplankton.js   # Plankton update logic
 │       ├── tankbackground.js   # Tank background rendering
-│       ├── sidepanel.js        # Selected-fish stats panel
-│       ├── almanac.js          # Fish history almanac
-│       └── feeder.js           # Draggable food-dispenser widget that drops plankton into the tank
+│       ├── habitats.js         # Drifting fresh / brackish / salt bands and blooms
+│       ├── sidepanel.js        # Selected-fish record
+│       ├── almanac.js          # Living fish almanac
+│       ├── tour.js             # First-visit guide
+│       └── feeder.js           # Draggable food canister
 └── assets/
     ├── fish.json               # Starting fish data
     ├── fishnames.json          # Random fish name pool

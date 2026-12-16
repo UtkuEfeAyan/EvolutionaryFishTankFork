@@ -1,8 +1,10 @@
 // feeder.js
 let feederImg;
 let feederX, feederY;
-let feederW = 340, feederH = 300;
+let feederW = 120, feederH = 210;
+let feederAnchor = null;
 let draggingFeeder = false;
+const FEEDER_CROP = { sx: 328, sy: 150, sw: 252, sh: 448 };
 let offsetX, offsetY;
 
 let tipping = false;
@@ -18,8 +20,27 @@ function preloadFeeder() {
 }
 
 function setupFeeder() {
-  feederX = 10;
-  feederY = height - feederH - 10;
+  applyFeederLayout();
+}
+
+function applyFeederLayout() {
+  const place = shelfMetrics();
+  feederW = place.canW;
+  feederH = place.canH;
+  if (!feederAnchor) {
+    feederX = place.canX;
+    feederY = place.canY;
+  } else {
+    feederX = feederAnchor.fx * width - feederW / 2;
+    feederY = feederAnchor.fy * height - feederH / 2;
+  }
+}
+
+function rememberFeederAnchor() {
+  feederAnchor = {
+    fx: (feederX + feederW / 2) / width,
+    fy: (feederY + feederH / 2) / height
+  };
 }
 
 function drawFeeder() {
@@ -40,7 +61,11 @@ function drawFeeder() {
 
   // Draw image or fallback
   if (feederImg) {
-    image(feederImg, -feederW / 2, -feederH / 2, feederW, feederH);
+    image(
+      feederImg,
+      -feederW / 2, -feederH / 2, feederW, feederH,
+      FEEDER_CROP.sx, FEEDER_CROP.sy, FEEDER_CROP.sw, FEEDER_CROP.sh
+    );
   } else {
     fill(100, 180, 220);
     rect(-feederW / 2, -feederH / 2, feederW, feederH, 20);
@@ -80,6 +105,7 @@ function mouseReleasedFeeder() {
       startTipping();
       dispenseFood(mouseX, mouseY);
     }
+    rememberFeederAnchor();
     draggingFeeder = false;
   }
 }
@@ -102,9 +128,10 @@ function dispenseFood(x, y) {
       speed: speed
     });
 
-    plankton.vy = random(0.5, 1.5); 
+    plankton.vy = random(0.5, 1.5);
     plankton.dropping = true;
     plankton.alpha = 0;
+    plankton.tint = typeof tintForX === "function" ? tintForX(px) : null;
 
     planktonArray.push(plankton);
   }

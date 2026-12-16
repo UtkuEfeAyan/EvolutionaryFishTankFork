@@ -6,6 +6,7 @@ class Plankton {
         this.y = y;
         this.size = properties.size;
         this.speed = properties.speed;
+        this.tint = properties.tint || null;
         this.setInitialMotion(rand); 
     }
 
@@ -44,7 +45,8 @@ class Plankton {
      * Plankton Design
      */
     display() {
-        fill(100, 200);
+        const tint = this.tint || [100, 110, 100];
+        fill(tint[0], tint[1], tint[2], 180);
         noStroke();
         ellipse(this.x, this.y, this.size, this.size);
     }
